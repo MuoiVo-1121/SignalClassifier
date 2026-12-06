@@ -1,124 +1,104 @@
-# Photocurrent Signal Classification
+# SignalClassifier: simulation design study of a 1D-CNN for photocurrent signals
 
-Code, data, trained weights, and results for the 1D-CNN classifier section of
-*"Self-Powered Deep-UV Photodiodes for Intelligent Invisible Flame
-Detection"* (ZnGa2O4/Cu2O photodiode).
-This repository accompanies the manuscript by T. M. Vo, Y. Kim, and C. W. Bark. The DOI will be added upon publication.
-The classifier distinguishes three photocurrent sources from 1-second
-windows of simulated AR(1) time series: **Dark / No source**, **Artificial
-UV lamp** (idealized, weakly correlated, AR ρ ≈ 0.06), and **Real invisible flame**
-(turbulence-correlated, AR ρ ≈ 0.90). Lamp and flame share the same mean and
-standard deviation and differ only in temporal autocorrelation.
+This repository holds the code, simulated data and results of the simulation-based
+design study of a one-dimensional convolutional neural network (1D-CNN) that is
+reported in the Supporting Information (section "Simulation-Based Design Study of a
+1D-CNN Classifier") of:
 
-```
-├── main_experiments/    results reported in the manuscript (§2.3) and SI
-└── added_experiments/   supplementary ablations (capacity, parameter-matched
-                         LSTM, window length, noise robustness)
-```
+T. M. Vo, Y. Kim, C. W. Bark, *Solution-Processed Self-Powered ZnGa₂O₄/Cu₂O
+Heterojunction Photodiodes for Temporal-Feature-Based Flame Sensing*.
+The DOI will be added upon publication.
 
----
+## Scope
 
-## 1. main_experiments
+- **All signals here are simulated.** Three AR(1) recordings (300 s at 100 Hz per
+  class) model "No source", a "Lamp-like" source (weakly correlated, ρ ≈ 0.06) and a
+  "Flame-like" source (turbulence-correlated, ρ ≈ 0.90). The lamp-like and flame-like
+  classes share the same mean and standard deviation and differ only in temporal
+  autocorrelation. No measured photocurrent data are included.
+- **The simulation is a design study.** It was used to choose the CNN size and the
+  window length, and to check that a small CNN learns an autocorrelation difference
+  from finite training data. It is not evidence of performance on measured signals.
+  A fixed threshold rule on the mean absolute first difference, with no trainable
+  parameters, also classifies the simulated test set without error.
+- **The measured-data analysis is reported in the main text** (five temporal
+  descriptors with logistic regression, and a 1,505-parameter 1D-CNN trained on the
+  measured recordings; SI Tables S3 and S4). The measured recordings and that analysis
+  code are available from the corresponding author upon reasonable request.
 
-### Which script produces which reported number
+## Numbers reported in the SI
 
-| Script | Produces |
-|---|---|
-| `generate_dummy_data.py` | The three AR(1) recordings (300 s @ 100 Hz per class) → `data/raw/*.csv` (the exact realizations used are included) |
-| `preprocess.py` | Temporal 70/15/15 split → 5,022 / 267 / 267 windows, global min-max normalization, ×2 noise augmentation |
-| `models/cnn_model.py` | Proposed 1D-CNN, 10,755 parameters (SI Table S2) |
-| `models/lstm_model.py` | Stacked LSTM with explicit diff channel, 30,723 parameters |
-| `train.py` | Training (Adam 1e-3, batch 64, early stopping) → `weights/*_best.h5` |
-| `evaluate.py` | Test accuracy **99.25%**, macro-F1 0.993, confusion matrix (Fig. 6e, SI Table S3) |
-| `compare.py` | CNN vs LSTM side-by-side incl. inference time per window |
-| `multiseed_train.py` | 5-seed robustness {42,123,7,2024,99} → 100.00 ± 0.00% (headline result in the manuscript) |
-| `baseline.py` | Threshold (100%), logistic regression (94.38%), random forest (96.63%) — SI Fig. S18–S19 |
-| `ablation_ripple.py` | 5 Hz supply-ripple confound ablation |
-| `spike_analysis.py` | Flame-spike confound analysis (98.78% on spike-free windows) |
-| `visualize_signals.py` / `visualize_features.py` / `visualize_training.py` / `visualize_architecture.py` | Fig. 6a,c,d,f,g and SI Fig. S15–S17 |
+Every simulation number and panel in the SI (Table S8, Figures S28 and S29) comes
+from one deterministic re-run in a single software environment, stored in
+[`simulation_rerun/`](simulation_rerun/).
 
-### Included data & results
-
-- `data/raw/` and `data/raw_no_ripple/` — the exact generated CSV recordings
-  used for all reported numbers (regenerating and retraining will give
-  slightly different numbers; see reproducibility note below).
-- `weights/` — trained weights: `cnn_best.h5`, `lstm_best.h5` (primary
-  result), `seed_*/` (multiseed runs), `ablation_no_ripple/`.
-- `exports/` — result JSONs (multiseed, baseline, ablation, spike, training
-  histories) and generated figures (PNG).
-
-### Run order
-
-```bash
-pip install -r requirements.txt
-python generate_dummy_data.py   # optional — data/raw is already included
-python preprocess.py            # -> data/processed/
-python train.py --model cnn
-python train.py --model lstm
-python evaluate.py --model both
-python compare.py
-python multiseed_train.py       # ~1-2 h on CPU
-python baseline.py
-python ablation_ripple.py
-python spike_analysis.py
-```
-
-To **verify the reported numbers without retraining**, run `evaluate.py` /
-`compare.py` directly against the included `weights/` after `preprocess.py`.
-
----
-
-## 2. Supplementary ablations
-
-Four experiments, each following the same 5-seed protocol (per-seed
-re-preprocessing; training seed fixed; identical test set per window length).
-
-| Script | Experiment | Headline result (mean ± std over 5 seeds) | Reported in |
+| Configuration | Trainable parameters | Test windows | Test accuracy (%), mean ± s.d. over 5 seeds |
 |---|---|---|---|
-| `capacity_compare.py` | Tiny (771) / Proposed (10,755) / Deep (97,283) CNN | 97.75 ± 2.50 / 98.13 ± 2.53 / 99.78 ± 0.45 % — accuracy saturated across 126× params | SI Fig. S20 |
-| `matched_compare.py` | Parameter-matched CNN vs LSTM (both at ~11k and ~31k) | CNN 98.13 / 99.33 % vs LSTM 75.88 / 75.43 % — accuracy tracks architecture, not capacity | SI Fig. S21 |
-| `window_ablation.py` | Window length 0.5 / 1 / 2 s | 99.78 / 99.10 / 98.64 % — 0.5 s already suffices | SI Fig. S22 |
-| `noise_robustness.py` | Additive test-time noise sweep (0–3.07 nA) | robust to σ ≈ 0.2 nA; flame recall collapses (flame→lamp) around σ ≈ 0.5–1 nA | **Not reported**, pending measured device data |
-- `common_runner.py` — shared training/eval machinery; `models/` — the CNN/LSTM
-  builders plus the scaled variants; `visualize_*.py` — the figures.
-- `exports_added/` — per-seed result JSONs and figures; `weights_added/` —
-  trained weights of every run.
-- All training scripts are **resumable**: re-invoking skips already-completed
-  (model, seed) runs recorded in the results JSON.
+| Tiny CNN, 1 s windows | 771 | 267 | 99.85 ± 0.21 |
+| Proposed CNN, 1 s windows | 10,755 | 267 | 99.63 ± 0.53 |
+| Deep CNN, 1 s windows | 97,283 | 267 | 100.00 ± 0.00 |
+| Proposed CNN, 0.5 s windows | 10,755 | 537 | 99.78 ± 0.31 |
+| Proposed CNN, 2 s windows | 10,755 | 132 | 96.82 ± 2.03 |
+| Threshold rule | none | 267, 537 and 132 | 100.00 at each window length |
 
-```bash
-pip install -r requirements.txt      # exact versions: requirements-lock.txt
-python capacity_compare.py
-python matched_compare.py
-python window_ablation.py
-python noise_robustness.py           # evaluation-only; uses weights from capacity_compare.py
-python visualize_capacity.py && python visualize_matched.py
-python visualize_window.py  && python visualize_noise.py
+Environment: Python 3.13.18, TensorFlow 2.21.0, NumPy 2.5.3, CPU, deterministic
+operations, 2 intra-op and 1 inter-op threads. The five seeds (42, 123, 7, 2024, 99)
+vary the preprocessing (augmentation noise and shuffling); the training seed is fixed
+at 42. Per-seed values are in `simulation_rerun/results_v2.json` and SI Table S8.
+
+## Repository layout
+
+```
+├── simulation_rerun/    single-environment re-run behind SI Table S8 and Figures S28 and S29
+├── added_experiments/   preprocessing, models and simulated recordings used by the re-run;
+│                        also earlier development runs
+└── main_experiments/    original pipeline (threshold rule in baseline.py);
+                         also earlier development runs
 ```
 
----
+### simulation_rerun/ (reported in the SI)
 
-## Reproducibility notes (please read)
+| File | Content |
+|---|---|
+| `rerun_all_v2.py` | Runs every configuration in the table above; resumable |
+| `results_v2.json` | Every run: accuracy, macro-F1, errors, epochs, confusion matrix, training history, environment |
+| `pca_tsne_seed42.py` | Repeats seed 42, checks that it is identical to `results_v2.json`, saves the penultimate-layer features |
+| `figs_v2.py` | Makes `figS28_v2.png` (SI Figure S28) and `figS29_v2.png` (SI Figure S29) |
+| `seed42_dense1_test.npz`, `seed42_projections.npz` | Penultimate-layer features of the 267 test windows, and their PCA and t-SNE coordinates |
+| `superseded_2026-12-01/` | An earlier re-run of the same code on another machine, kept for transparency (see `simulation_rerun/README.md`) |
 
-1. **Two environments.** `main_experiments` results were produced with
-   TensorFlow 2.13 (macOS/Colab); `added_experiments` with TensorFlow 2.21
-   (Windows/CPU). Training dynamics differ slightly across framework
-   versions — e.g., the proposed CNN reproduces at 98.13 ± 2.53% in the
-   TF 2.21 environment versus 100% on all five seeds in the original one.
-   Each folder's results are internally consistent; do not mix absolute
-   numbers across the two folders.
-2. **Training is not bit-deterministic on CPU/GPU** (thread scheduling).
-   Retraining reproduces results in distribution (within the reported
-   seed-to-seed std), not digit-for-digit. The included `weights/` are the
-   models behind the reported numbers.
-3. **Seeds.** The five "seeds" vary preprocessing (augmentation noise and
-   shuffling); the training seed is fixed at 42, and the raw recordings and
-   the temporal val/test split are identical across seeds, so all runs of a
-   given window length share the same test set.
-4. **All signals are simulated** AR(1) realizations designed to model the
-   photodiode's operating regime (see SI); no measured photocurrent data is
-   included in this package.
-5. The `window_ablation.py` and `capacity_compare.py` runs were executed in
-   separate sessions. Because training is not bit-deterministic (note 2), the
-   1.0 s window result differs between them (99.10% vs 98.13%); both lie within
-   the reported seed-to-seed standard deviation.
+### added_experiments/ and main_experiments/ (code used by the re-run, and earlier runs)
+
+The re-run imports, unchanged at commit e8e379f, `added_experiments/preprocess.py`,
+`added_experiments/models/cnn_model.py`, `added_experiments/models/capacity_variants.py`
+and `threshold_classifier` from `main_experiments/baseline.py`, and reads the
+simulated recordings in `added_experiments/data/raw/`.
+
+The results, figures and weights stored in `exports/`, `exports_added/`, `weights/`
+and `weights_added/` come from earlier development runs in two other environments
+(TensorFlow 2.13 on macOS and Colab, and TensorFlow 2.21 on Windows). Their numbers
+differ from the re-run and are **not** the numbers reported in the manuscript or the
+SI, and figure and table numbers named in those files refer to an earlier draft. The
+LSTM comparison, the logistic regression and random forest baselines on simulated
+data, the supply-ripple and spike analyses, and the noise sweep
+(`noise_robustness.py`) are not reported in the current manuscript.
+
+## Reproducibility notes
+
+1. **Determinism.** On the same machine and software versions, repeating a
+   configuration gives identical results (`pca_tsne_seed42.py` checks seed 42).
+   On another processor, individual seeds can differ: the superseded re-run on a
+   second machine gave per-seed accuracies from 89.89% to 100.00% for the same code
+   (`simulation_rerun/superseded_2026-12-01/results.json`).
+2. **Paths.** The scripts in `simulation_rerun/` keep the absolute paths of the
+   machine that ran them (`/home/claude/rerun/...`). To repeat the study, copy
+   `added_experiments/` to a working folder and set `WORK`, `OUT` and the
+   `main_experiments` path at the top of `rerun_all_v2.py`, then the paths in
+   `pca_tsne_seed42.py` and `figs_v2.py`.
+3. **One realization.** Training, validation and test windows come from one simulated
+   trace per class (temporal 70, 15 and 15% split), so the accuracies describe a
+   single realization of the signal model.
+
+## License
+
+MIT (see `LICENSE`).
